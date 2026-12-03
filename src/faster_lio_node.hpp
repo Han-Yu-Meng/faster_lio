@@ -77,31 +77,26 @@ class FasterLIO : public fins::Node {
     base_link_frame_ = ps.get("FastLIO.common.base_link_frame", std::string("base_link"));
     imu_window_size_ = ps.get("FastLIO.common.imu_window_size", 10).greater_than(0);
 
-    // FasterLIO core parameters (vectors deliberately use code defaults: the FINS
-    // parameter server does not load yaml sequences, same as FAST-LIO).
+    // FasterLIO core parameters. The shipped fastlio_mid360.yaml uses the flat
+    // FAST-LIO layout (FastLIO.preprocess.* / FastLIO.mapping.*); it has no
+    // `fasterlio:` sub-tree, so reading FastLIO.fasterlio.* silently left every
+    // value at its code default. Read the real flat keys instead. Keys the yaml
+    // does not define keep the FasterLIOParams defaults below (vectors too: the
+    // FINS parameter server does not load yaml sequences, same as FAST-LIO).
     lightning::FasterLIOParams fp;
-    fins::ParamLoader fl("FastLIO.fasterlio");
-    fp.max_iteration = fl.get("max_iteration", 4).greater_than(0);
-    fp.esti_plane_threshold = fl.get("esti_plane_threshold", 0.15f).greater_than(0.0f);
-    fp.filter_size_scan = fl.get("filter_size_scan", 0.2f).greater_than(0.0f);
-    fp.filter_size_map = fl.get("filter_size_map", 0.25f).greater_than(0.0f);
-    fp.gyr_cov = fl.get("gyr_cov", 0.1f).greater_than(0.0f);
-    fp.acc_cov = fl.get("acc_cov", 0.1f).greater_than(0.0f);
-    fp.b_gyr_cov = fl.get("b_gyr_cov", 0.0001f).greater_than(0.0f);
-    fp.b_acc_cov = fl.get("b_acc_cov", 0.0001f).greater_than(0.0f);
-    fp.blind = fl.get("blind", 0.3).greater_than(0.0);
-    fp.point_filter_num = fl.get("point_filter_num", 3).greater_than(0);
-    fp.lidar_type = fl.get("lidar_type", 4);
-    fp.ivox_grid_resolution = fl.get("ivox_grid_resolution", 0.25f).greater_than(0.0f);
-    fp.ivox_nearby_type = fl.get("ivox_nearby_type", 18);
-    fp.kf_dis_th = fl.get("kf_dis_th", 0.5).greater_than(0.0);
-    fp.kf_angle_th = fl.get("kf_angle_th", 10.0).greater_than(0.0);
-    fp.enable_icp_part = fl.get("enable_icp_part", false);
-    fp.min_pts = fl.get("min_pts", 500).greater_than(0);
-    fp.plane_icp_weight = fl.get("plane_icp_weight", 300.0f).greater_than(0.0f);
-    fp.imu_filter = fl.get("imu_filter", false);
-    fp.use_aa = fl.get("use_aa", false);
-    fp.skip_lidar_num = fl.get("skip_lidar_num", 0);
+    fp.max_iteration = ps.get("FastLIO.max_iteration", 4).greater_than(0);
+    fp.filter_size_map = ps.get("FastLIO.filter_size_map", 0.25f).greater_than(0.0f);
+    fp.gyr_cov = ps.get("FastLIO.mapping.gyr_cov", 0.1f).greater_than(0.0f);
+    fp.acc_cov = ps.get("FastLIO.mapping.acc_cov", 0.1f).greater_than(0.0f);
+    fp.b_gyr_cov = ps.get("FastLIO.mapping.b_gyr_cov", 0.0001f).greater_than(0.0f);
+    fp.b_acc_cov = ps.get("FastLIO.mapping.b_acc_cov", 0.0001f).greater_than(0.0f);
+    fp.blind = ps.get("FastLIO.preprocess.blind", 0.3).greater_than(0.0);
+    fp.point_filter_num = ps.get("FastLIO.preprocess.point_filter_num", 3).greater_than(0);
+    // airy yaml uses lidar_type=6 (RSAIRY) for the raw FAST-LIO handler, but
+    // lightning's LidarType enum only has 1..4; 6 and 4 both mean RoboSense
+    // here, so map 6 -> ROBOSENSE(4) or ApplyParams() would return false.
+    int lidar_type = ps.get("FastLIO.preprocess.lidar_type", 4);
+    fp.lidar_type = (lidar_type == 6) ? 4 : lidar_type;
 
     mapper_ = std::make_shared<lightning::LaserMapping>();
     if (!mapper_->ApplyParams(fp)) {
