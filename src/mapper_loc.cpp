@@ -4,7 +4,9 @@
 
 #include "mapper_loc.h"
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <pcl/filters/voxel_grid.h>
 #include <pcl/io/pcd_io.h>
 
@@ -28,6 +30,7 @@ bool LaserMapping::LoadPriorMap(const std::string &pcd_path, double voxel_size,
         }
     }
 
+    prior_bbox_valid_ = false;
     PointCloudType::Ptr down(new PointCloudType());
     if (voxel_size > 0.0) {
         pcl::VoxelGrid<PointType> filter;
@@ -41,6 +44,21 @@ bool LaserMapping::LoadPriorMap(const std::string &pcd_path, double voxel_size,
         LOG(ERROR) << "[FixedMap] prior has fewer than 100 valid points";
         return false;
     }
+
+    // Measure the downsampled prior map in map frame (before map_to_internal).
+    // The drift check compares the pose in map frame against this bbox; using
+    // the same points that feed ivox avoids re-reading the PCD in the node.
+    prior_bbox_min_.setConstant(std::numeric_limits<double>::infinity());
+    prior_bbox_max_.setConstant(-std::numeric_limits<double>::infinity());
+    for (const auto &p : down->points) {
+        prior_bbox_min_[0] = std::min(prior_bbox_min_[0], static_cast<double>(p.x));
+        prior_bbox_min_[1] = std::min(prior_bbox_min_[1], static_cast<double>(p.y));
+        prior_bbox_min_[2] = std::min(prior_bbox_min_[2], static_cast<double>(p.z));
+        prior_bbox_max_[0] = std::max(prior_bbox_max_[0], static_cast<double>(p.x));
+        prior_bbox_max_[1] = std::max(prior_bbox_max_[1], static_cast<double>(p.y));
+        prior_bbox_max_[2] = std::max(prior_bbox_max_[2], static_cast<double>(p.z));
+    }
+    prior_bbox_valid_ = true;
 
     const Mat3d R = map_to_internal.rotationMatrix();
     const Vec3d t = map_to_internal.translation();

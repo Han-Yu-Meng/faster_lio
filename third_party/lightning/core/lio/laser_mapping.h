@@ -122,6 +122,12 @@ class LaserMapping {
     int GetIterations() const { return kf_.GetIterations(); }
     int GetEffectFeatNum() const { return effect_feat_surf_; }
     bool IsFixedMapActive() const { return fixed_map_active_; }
+    /// Prior-map xyz bbox in map frame (before map_to_internal), for drift fallback detection.
+    bool GetPriorMapBBox(Vec3d &min_xyz, Vec3d &max_xyz) const {
+        min_xyz = prior_bbox_min_;
+        max_xyz = prior_bbox_max_;
+        return prior_bbox_valid_;
+    }
 
     CloudPtr GetScanUndist() const { return scan_undistort_; }
 
@@ -232,6 +238,9 @@ class LaserMapping {
 
     /// fixed-map localization
     bool fixed_map_active_ = false;
+    Vec3d prior_bbox_min_ = Vec3d::Zero();
+    Vec3d prior_bbox_max_ = Vec3d::Zero();
+    bool prior_bbox_valid_ = false;
 
     /// local map related
     double filter_size_map_min_ = 0;

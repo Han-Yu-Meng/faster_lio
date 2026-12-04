@@ -71,6 +71,11 @@ class FasterLIO : public fins::Node {
                                .greater_than(0);
     max_alignment_age_ = ps.get("FastLIO.localization.max_alignment_age", 60.0)
                              .greater_than(0.0);
+    // 兜底漂移检测：与 FAST_LIO 后端共用同名参数（FAST_LIO/laserMapping.cpp）。
+    drift_bbox_enabled_ = ps.get("FastLIO.localization.drift_bbox_enabled", true)
+                              .with_description("relocalize when pose leaves prior-map xyz bbox plus margin");
+    drift_bbox_margin_ = ps.get("FastLIO.localization.drift_bbox_margin", 10.0)
+                             .greater_than(0.0);
     imu_rate_output_ = ps.get("FastLIO.localization.imu_rate_output", true)
                            .with_description("publish at IMU rate when LOCKED");
     initial_frame_ = ps.get("FastLIO.common.initial_frame", std::string("odom"));
@@ -248,6 +253,29 @@ class FasterLIO : public fins::Node {
     trigger_cv_.notify_one();
   }
 
+  // Current base_link position in map frame, using the same formula as the
+  // /localization_pose output in publish_pose(). Used by the bbox drift check.
+  lightning::Vec3d currentPosInMap() {
+    const auto state = mapper_->GetState();
+    lightning::Mat3d Rb;
+    lightning::Vec3d tb;
+    {
+      std::lock_guard<std::mutex> lock(extrinsic_mutex_);
+      Rb = base_R_lidar_;
+      tb = base_T_lidar_;
+    }
+    lightning::Vec3d t_odom_base;
+    if (refactor_enabled_) {
+      t_odom_base = state.pos_;
+    } else {
+      const lightning::Mat3d R_L_I = mapper_->GetLidarImuR();
+      const lightning::Vec3d T_L_I = mapper_->GetLidarImuT();
+      const lightning::Mat3d Rbi = Rb.transpose();
+      t_odom_base = Rb * (state.rot_.matrix() * (R_L_I * (-Rbi * tb) + T_L_I) + state.pos_) + tb;
+    }
+    return map_to_odom_ * t_odom_base;
+  }
+
   void backend_loop() {
     while (is_running_) {
       {
@@ -283,6 +311,31 @@ class FasterLIO : public fins::Node {
             tracking_status_ = "LOST";
           }
           logger->warn("[FixedMap] Rejected update: features={} residual={:.3f}", feat, res);
+        }
+      }
+
+      // 兜底漂移检测：配准指标没暴露问题，但位姿已被 IMU 积分带出先验地图范围。
+      // 用与 /localization_pose 相同的 map 系位置，避免外参引入判断偏差。
+      if (drift_bbox_enabled_ && prior_bbox_valid_) {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        if (fixed_map_active_) {
+          const lightning::Vec3d pos_map = currentPosInMap();
+          const lightning::Vec3d lo = (prior_bbox_min_.array() - drift_bbox_margin_).matrix();
+          const lightning::Vec3d hi = (prior_bbox_max_.array() + drift_bbox_margin_).matrix();
+          if ((pos_map.array() < lo.array()).any() ||
+              (pos_map.array() > hi.array()).any()) {
+            logger->warn("[FixedMap] Drift: pose ({:.2f},{:.2f},{:.2f}) outside prior bbox "
+                         "[{:.2f},{:.2f},{:.2f}]~[{:.2f},{:.2f},{:.2f}] +/-{:.2f}m; re-localizing",
+                         pos_map[0], pos_map[1], pos_map[2],
+                         prior_bbox_min_[0], prior_bbox_min_[1], prior_bbox_min_[2],
+                         prior_bbox_max_[0], prior_bbox_max_[1], prior_bbox_max_[2],
+                         drift_bbox_margin_);
+            // 与连续失败走同一条 LOST 路径：上游 GlobalLocalization 监听 LOST
+            // 后重新触发 BBS + GICP 初始化。
+            fixed_map_active_ = false;
+            good_matches_ = bad_matches_ = 0;
+            tracking_status_ = "LOST";
+          }
         }
       }
 
@@ -366,6 +419,15 @@ class FasterLIO : public fins::Node {
     fixed_map_active_ = true;
     good_matches_ = bad_matches_ = 0;
     tracking_status_ = "TRACKING";
+    prior_bbox_valid_ = drift_bbox_enabled_ &&
+                        mapper_->GetPriorMapBBox(prior_bbox_min_, prior_bbox_max_);
+    if (prior_bbox_valid_) {
+        logger->info("[FixedMap] prior bbox [{:.2f},{:.2f},{:.2f}] ~ [{:.2f},{:.2f},{:.2f}], "
+                     "drift margin {:.2f}m",
+                     prior_bbox_min_[0], prior_bbox_min_[1], prior_bbox_min_[2],
+                     prior_bbox_max_[0], prior_bbox_max_[1], prior_bbox_max_[2],
+                     drift_bbox_margin_);
+    }
     logger->info("[FixedMap] prior loaded, entering TRACKING");
   }
 
@@ -622,6 +684,13 @@ class FasterLIO : public fins::Node {
   double map_leaf_size_ = 0.15, max_mean_residual_ = 1.11;
   double max_alignment_age_ = 60.0;
   int min_effective_points_ = 30, failures_before_lost_ = 5, good_frames_to_lock_ = 3;
+
+  // 兜底漂移检测：位姿掉出先验地图 bbox±margin 时按 LOST 处理，触发重新定位。
+  bool drift_bbox_enabled_ = true;
+  double drift_bbox_margin_ = 10.0;
+  bool prior_bbox_valid_ = false;
+  lightning::Vec3d prior_bbox_min_ = lightning::Vec3d::Zero();
+  lightning::Vec3d prior_bbox_max_ = lightning::Vec3d::Zero();
 };
 
 EXPORT_NODE(FasterLIO)
