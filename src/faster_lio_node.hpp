@@ -51,6 +51,12 @@ class FasterLIO : public fins::Node {
     register_output<nav_msgs::msg::Path>("path");
     register_output<nav_msgs::msg::Odometry>("odometry");
     register_output<geometry_msgs::msg::TransformStamped>("$T_{odom}^{base}$");
+    // 诊断量：定位漂移分析（本帧修正量/残差/点数/帧耗时）
+    register_output<std_msgs::msg::Float64>("diag_delta_trans");
+    register_output<std_msgs::msg::Float64>("diag_delta_ang_deg");
+    register_output<std_msgs::msg::Float64>("diag_residual_mean");
+    register_output<std_msgs::msg::Float64>("diag_effect_feat_num");
+    register_output<std_msgs::msg::Float64>("diag_frame_time_ms");
   }
 
   void initialize() override {
@@ -467,6 +473,19 @@ class FasterLIO : public fins::Node {
       m.data = fixed_map_active_ ? 1.0 : 0.0;
       send("localization_confidence", m, ts);
     }
+    // 诊断量：每扫描帧发布一次，供 /fasterlio/* 记录分析定位漂移
+    auto publish_float = [&](const char *port, double v) {
+      if (required(port)) {
+        std_msgs::msg::Float64 m;
+        m.data = v;
+        send(port, m, ts);
+      }
+    };
+    publish_float("diag_delta_trans", mapper_->GetLastDeltaTrans());
+    publish_float("diag_delta_ang_deg", mapper_->GetLastDeltaAngDeg());
+    publish_float("diag_residual_mean", mapper_->GetLidarResidualMean());
+    publish_float("diag_effect_feat_num", static_cast<double>(mapper_->GetEffectFeatNum()));
+    publish_float("diag_frame_time_ms", mapper_->GetLastFrameTimeMs());
   }
 
   // ang_vel_body: 车体(base_link)系角速度 rad/s（已减零偏、已预旋到车体系）。

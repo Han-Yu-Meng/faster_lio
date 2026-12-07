@@ -122,6 +122,10 @@ class LaserMapping {
     int GetIterations() const { return kf_.GetIterations(); }
     int GetEffectFeatNum() const { return effect_feat_surf_; }
     bool IsFixedMapActive() const { return fixed_map_active_; }
+    /// 诊断：本帧 IMU预测 vs 激光校正的状态修正量（米 / 度），帧处理耗时（ms）
+    double GetLastDeltaTrans() const { return last_delta_trans_; }
+    double GetLastDeltaAngDeg() const { return last_delta_ang_deg_; }
+    double GetLastFrameTimeMs() const { return last_frame_time_ms_; }
     /// Prior-map xyz bbox in map frame (before map_to_internal), for drift fallback detection.
     bool GetPriorMapBBox(Vec3d &min_xyz, Vec3d &max_xyz) const {
         min_xyz = prior_bbox_min_;
@@ -304,6 +308,11 @@ class LaserMapping {
     double lidar_mean_scantime_ = 0.0;
     int scan_num_ = 0;
     int effect_feat_surf_ = 0, frame_num_ = 0, effect_feat_icp_ = 0;
+
+    /// 诊断量（供 /fasterlio/* 话题发布）
+    double last_delta_trans_ = 0.0;
+    double last_delta_ang_deg_ = 0.0;
+    double last_frame_time_ms_ = 0.0;
 
     double last_lidar_time_ = 0;
 

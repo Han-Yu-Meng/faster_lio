@@ -169,6 +169,9 @@ bool LaserMapping::Run() {
         return false;
     }
 
+    /// 诊断：整帧处理计时（IMU 预测 + 去畸变 + LIDAR update）
+    const auto frame_t0 = std::chrono::steady_clock::now();
+
     /// IMU process, kf prediction, undistortion
     p_imu_->Process(measures_, kf_, scan_undistort_);
 
@@ -267,9 +270,13 @@ bool LaserMapping::Run() {
     state_point_ = kf_.GetX();
     state_point_.timestamp_ = measures_.lidar_end_time_;
 
+    // 诊断量：本帧 IMU预测→激光校正的修正量 + 帧处理耗时
+    last_delta_trans_ = (pred_state.pos_ - state_point_.pos_).norm();
+    last_delta_ang_deg_ = (pred_state.rot_.inverse() * state_point_.rot_).log().norm() * 180.0 / M_PI;
+    last_frame_time_ms_ = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - frame_t0).count();
+
     // 以下变量仅供下方已注释的刷屏日志使用
-    // const double delta_translation = (pred_state.pos_ - state_point_.pos_).norm();
-    // const double delta_rotation_deg = (pred_state.rot_.inverse() * state_point_.rot_).log().norm() * 180.0 / M_PI;
     // const double delta_velocity = (pred_state.vel_ - state_point_.vel_).norm();
 
     // const double current_speed = state_point_.vel_.norm();
