@@ -97,6 +97,7 @@ class FasterLIO : public fins::Node {
     lightning::FasterLIOParams fp;
     fp.max_iteration = ps.get("FastLIO.max_iteration", 4).greater_than(0);
     fp.filter_size_map = ps.get("FastLIO.filter_size_map", 0.25f).greater_than(0.0f);
+    fp.ivox_grid_resolution = ps.get("FastLIO.mapping.ivox_grid_resolution", 0.25f).greater_than(0.0f);
     fp.gyr_cov = ps.get("FastLIO.mapping.gyr_cov", 0.1f).greater_than(0.0f);
     fp.acc_cov = ps.get("FastLIO.mapping.acc_cov", 0.1f).greater_than(0.0f);
     fp.b_gyr_cov = ps.get("FastLIO.mapping.b_gyr_cov", 0.0001f).greater_than(0.0f);
